@@ -1,23 +1,20 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tz;
-import 'package:timezone/timezone.dart' as tz;
+import 'dart:io';
 
-final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-    FlutterLocalNotificationsPlugin();
+import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter/services.dart';
+
+Future<void> requestNotificationPermission() async {
+  if (Platform.isAndroid) {
+    if (await Permission.notification.isDenied) {
+      await Permission.notification.request();
+    }
+  }
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  tz.initializeTimeZones();
-
-  const AndroidInitializationSettings initializationSettingsAndroid =
-      AndroidInitializationSettings('@mipmap/ic_launcher');
-
-  final InitializationSettings initializationSettings = InitializationSettings(
-    android: initializationSettingsAndroid,
-  );
-
-  await flutterLocalNotificationsPlugin.initialize(initializationSettings);
+  await requestNotificationPermission();
   runApp(MyApp());
 }
 
@@ -62,27 +59,25 @@ class AlarmPage extends StatelessWidget {
   }
 
   Future<void> _scheduleAlarm(DateTime scheduledDate) async {
-    await flutterLocalNotificationsPlugin.zonedSchedule(
-      0,
-      'Alarm',
-      'Wake up!',
-      tz.TZDateTime.from(scheduledDate, tz.local),
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'alarm_channel',
-          'Alarm Notifications',
-          channelDescription: 'Channel for alarm notifications',
-          importance: Importance.max,
-          priority: Priority.high,
-          playSound: true,
-          sound: RawResourceAndroidNotificationSound('alarm'),
-        ),
-      ),
-      // androidAllowWhileIdle: true,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: DateTimeComponents.time,
-    );
+    await setNativeAlarm(scheduledDate, intervalMillis: 15 * 60 * 100);
+  }
+
+  Future<void> setNativeAlarm(
+    DateTime dateTime, {
+    required int intervalMillis, // interval in milliseconds
+  }) async {
+    try {
+      const platform = MethodChannel('alarm_channel');
+      await platform.invokeMethod('setAlarm', {
+        'year': dateTime.year,
+        'month': dateTime.month,
+        'day': dateTime.day,
+        'hour': dateTime.hour,
+        'minute': dateTime.minute,
+        'intervalMillis': intervalMillis, // <-- Pass interval
+      });
+    } on PlatformException catch (e) {
+      print("Failed to set alarm: '${e.message}'.");
+    }
   }
 }
